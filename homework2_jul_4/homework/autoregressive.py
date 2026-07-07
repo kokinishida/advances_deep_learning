@@ -55,10 +55,54 @@ class AutoregressiveModel(torch.nn.Module, Autoregressive):
 
     def __init__(self, d_latent: int = 128, n_tokens: int = 2**10):
         super().__init__()
-        raise NotImplementedError()
+        self.n_tokens = n_tokens
+        self.d_latent = d_latent
+
+        self.token_embedding = torch.nn.Embedding(n_tokens, d_latent)
+        self.start_token = torch.nn.Parameter(torch.zeros(1, 1, d_latent))
+
+        layer = torch.nn.TransformerEncoderLayer(
+            d_model=d_latent, nhead=8, dim_feedforward=4 * d_latent, batch_first=True
+        )
+        self.transformer = torch.nn.TransformerEncoder(layer, num_layers=4)
+        self.output_proj = torch.nn.Linear(d_latent, n_tokens)
+
+        #raise NotImplementedError()
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
-        raise NotImplementedError()
+        B, h, w = x.shape
+        seq_len = h * w
+
+        emb = self.token_embedding(x).view(B, seq_len, self.d_latent)
+
+        start = self.start_token.expand(B, 1, self.d_latent)
+        shifted = torch.cat([start, emb[:, :-1]], dim=1)
+
+        mask = torch.nn.Transformer.generate_square_subsequent_mask(seq_len).to(x.device)
+        out = self.transformer(shifted, mask=mask, is_causal=True)
+
+        logits = self.output_proj(out)
+        return logits.view(B, h, w, self.n_tokens), {}
+        #raise NotImplementedError()
 
     def generate(self, B: int = 1, h: int = 30, w: int = 20, device=None) -> torch.Tensor:  # noqa
-        raise NotImplementedError()
+        device = device or self.start_token.device
+        seq_len = h * w
+
+        generated = torch.zeros(B, seq_len, dtype=torch.long, device=device)
+        cur_emb = self.start_token.expand(B, 1, self.d_latent)
+
+        for t in range(seq_len):
+            mask = torch.nn.Transformer.generate_square_subsequent_mask(cur_emb.shape[1]).to(device)
+            out = self.transformer(cur_emb, mask=mask, is_causal=True)
+            logits_t = self.output_proj(out[:, -1])
+            probs = torch.softmax(logits_t, dim=-1)
+            next_token = torch.multinomial(probs, num_samples=1).squeeze(-1)
+            generated[:, t] = next_token
+
+            if t < seq_len - 1:
+                next_emb = self.token_embedding(next_token).unsqueeze(1)
+                cur_emb = torch.cat([cur_emb, next_emb], dim=1)
+
+        return generated.view(B, h, w)
+        #raise NotImplementedError()
