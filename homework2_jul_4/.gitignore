@@ -1,0 +1,17 @@
+# Dataset
+data/
+supertux_data.zip
+
+# Training artifacts
+checkpoints/
+logs/
+*.pth
+
+# Python
+__pycache__/
+*.pyc
+.DS_Store
+
+# Environments
+.venv/
+env/
