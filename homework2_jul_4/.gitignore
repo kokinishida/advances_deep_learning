@@ -1,17 +1,8 @@
-# Dataset
+.DS_Store
 data/
 supertux_data.zip
-
-# Training artifacts
-checkpoints/
-logs/
-*.pth
-
-# Python
 __pycache__/
 *.pyc
-.DS_Store
-
-# Environments
-.venv/
-env/
+.ipynb_checkpoints/
+homework2_jul_4/supertux_data.zip
+*.zip
