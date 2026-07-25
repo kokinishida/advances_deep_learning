@@ -1,8 +1,11 @@
-*.pth
-*.pt
-*.zip
-*.ckpt
-__pycache__/
-*.pyc
+# .gitignore
+**/__pycache__/
+**/*.pyc
+**/checkpoints/
+**/*.pt
+**/*.pth
+**/*.ckpt
+**/wandb/
+**/lightning_logs/
+**/data/
 .DS_Store
-.ipynb_checkpoints/
