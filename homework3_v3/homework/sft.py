@@ -108,7 +108,7 @@ def train_model(
         per_device_train_batch_size=32,
         num_train_epochs=5,
         learning_rate=2e-4,
-        save_strategy="epoch",
+        save_strategy="no",
         logging_steps=10,
         **kwargs,
     )
