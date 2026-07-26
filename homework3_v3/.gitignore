@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+homework/sft_model/checkpoint-*/
+homework/rft_model/checkpoint-*/
+*.zip
