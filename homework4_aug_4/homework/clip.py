@@ -101,14 +101,34 @@ class CLIP(nn.Module):
         super().__init__()
         self.vision_encoder = vision_encoder
         self.text_encoder = text_encoder
-        # TODO: implement the rest components
-        raise NotImplementedError("Not implemented")
+        self.temperature = temperature
 
-    def encode_image(self, image: torch.Tensor) -> torch.Tensor:
-        return self.vision_encoder(image)
+        vision_dim = vision_encoder.config.hidden_size
+        text_dim = text_encoder.config.hidden_size
 
-    def encode_text(self, text: str) -> torch.Tensor:
-        return self.text_encoder(text)
+        # Linear projections into a shared embedding space. No bias, matching
+        # the standard CLIP projection heads.
+        self.vision_projection = nn.Linear(vision_dim, proj_dim, bias=False)
+        self.text_projection = nn.Linear(text_dim, proj_dim, bias=False)
+
+    def encode_image(self, pixel_values: torch.Tensor) -> torch.Tensor:
+        vision_outputs = self.vision_encoder(pixel_values=pixel_values)
+        # Mean-pool patch tokens into a single image embedding.
+        pooled = vision_outputs.last_hidden_state.mean(dim=1)
+        projected = self.vision_projection(pooled)
+        return torch.nn.functional.normalize(projected, dim=-1)
+
+    def encode_text(self, input_ids: torch.Tensor, attention_mask: torch.Tensor = None) -> torch.Tensor:
+        text_outputs = self.text_encoder(input_ids=input_ids, attention_mask=attention_mask)
+        hidden_states = text_outputs.last_hidden_state
+        if attention_mask is not None:
+            # Mean-pool over real (non-padding) tokens only.
+            mask = attention_mask.unsqueeze(-1).to(hidden_states.dtype)
+            pooled = (hidden_states * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-6)
+        else:
+            pooled = hidden_states.mean(dim=1)
+        projected = self.text_projection(pooled)
+        return torch.nn.functional.normalize(projected, dim=-1)
 
     def save_pretrained(self, save_directory: str, **kwargs):
         """Customize save method, save additional parameters"""
@@ -178,9 +198,13 @@ class CLIP(nn.Module):
             (NOTE: you don't need to use the variable `labels`, this is just for compatibility with the Trainer class)
             (Hint: refer to returned values of the __getitem__ method in the CaptionDatasetForTraining class)
         Returns:
-            TODO: think about the what values should be returned
+            A tuple (image_features, text_features, temperature): L2-normalized
+            image and text embeddings in the shared projection space, plus the
+            scalar temperature used to scale their similarity logits.
         """
-        raise NotImplementedError("Not implemented")
+        image_features = self.encode_image(pixel_values)
+        text_features = self.encode_text(input_ids, attention_mask)
+        return image_features, text_features, self.temperature
 
 
 def compute_clip_loss(
@@ -199,7 +223,22 @@ def compute_clip_loss(
     Returns:
         The loss for the CLIP model.
     """
-    raise NotImplementedError("Not implemented")
+    image_features, text_features, temperature = outputs
+
+    # Cosine-similarity logits (features are already L2-normalized), scaled
+    # by temperature.
+    logits_per_image = image_features @ text_features.T / temperature
+    logits_per_text = logits_per_image.T
+
+    batch_size = image_features.shape[0]
+    targets = torch.arange(batch_size, device=image_features.device)
+
+    # Each image should match its own caption and vice versa -> symmetric
+    # InfoNCE loss, averaged over both directions.
+    loss_image_to_text = nn.functional.cross_entropy(logits_per_image, targets)
+    loss_text_to_image = nn.functional.cross_entropy(logits_per_text, targets)
+
+    return (loss_image_to_text + loss_text_to_image) / 2
 
 
 def get_target_modules_for_lora(model: nn.Module) -> list[str]:

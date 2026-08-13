@@ -3,26 +3,42 @@ from pathlib import Path
 import fire
 from matplotlib import pyplot as plt
 
-from .generate_qa import draw_detections, extract_frame_info
+from .generate_qa import draw_detections, extract_frame_info, extract_kart_objects, extract_track_info
 
 
 def generate_caption(info_path: str, view_index: int, img_width: int = 150, img_height: int = 100) -> list:
     """
     Generate caption for a specific view.
     """
+    kart_objects = extract_kart_objects(info_path, view_index, img_width, img_height)
+    if not kart_objects:
+        return []
+
+    ego_kart = next(kart for kart in kart_objects if kart["is_center_kart"])
+    track_name = extract_track_info(info_path)
+
+    captions = []
+
     # 1. Ego car
-    # {kart_name} is the ego car.
+    captions.append(f"{ego_kart['kart_name']} is the ego car.")
 
     # 2. Counting
-    # There are {num_karts} karts in the scenario.
+    captions.append(f"There are {len(kart_objects)} karts in the scenario.")
 
     # 3. Track name
-    # The track is {track_name}.
+    captions.append(f"The track is {track_name}.")
 
     # 4. Relative position
-    # {kart_name} is {position} of the ego car.
+    for kart in kart_objects:
+        if kart is ego_kart:
+            continue
 
-    raise NotImplementedError("Not implemented")
+        lr = "left" if kart["center"][0] < ego_kart["center"][0] else "right"
+        fb = "front" if kart["center"][1] < ego_kart["center"][1] else "back"
+
+        captions.append(f"{kart['kart_name']} is {fb} and to the {lr} of the ego car.")
+
+    return captions
 
 
 def check_caption(info_file: str, view_index: int):
