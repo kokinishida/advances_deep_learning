@@ -300,6 +300,15 @@ def train(
         bias="none",
     )
     model = get_peft_model(model, peft_config)
+
+    # get_peft_model() freezes every parameter except the LoRA adapter weights
+    # by default -- it has no idea our custom vision_projection/text_projection/
+    # logit_scale are supposed to stay trainable too, so it silently undoes
+    # set_trainable_parameters() above. Re-enable them here.
+    for name, param in model.named_parameters():
+        if "vision_projection" in name or "text_projection" in name or "logit_scale" in name:
+            param.requires_grad = True
+
     model.print_trainable_parameters()
     model.to(device)
     model.train()
