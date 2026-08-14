@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Any
+import math
 
 import torch
 import torch.nn as nn
@@ -101,7 +102,6 @@ class CLIP(nn.Module):
         super().__init__()
         self.vision_encoder = vision_encoder
         self.text_encoder = text_encoder
-        self.temperature = temperature
 
         vision_dim = vision_encoder.config.hidden_size
         text_dim = text_encoder.config.hidden_size
@@ -110,6 +110,12 @@ class CLIP(nn.Module):
         # the standard CLIP projection heads.
         self.vision_projection = nn.Linear(vision_dim, proj_dim, bias=False)
         self.text_projection = nn.Linear(text_dim, proj_dim, bias=False)
+
+        # Learnable temperature, following the CLIP paper: instead of learning
+        # tau directly (which the optimizer could push to <= 0 and break the
+        # softmax), we learn logit_scale = ln(1/tau) and multiply logits by
+        # exp(logit_scale). Initialized so exp(logit_scale) == 1/temperature.
+        self.logit_scale = nn.Parameter(torch.tensor(math.log(1.0 / temperature)))
 
     def encode_image(self, pixel_values: torch.Tensor) -> torch.Tensor:
         vision_outputs = self.vision_encoder(pixel_values=pixel_values)
@@ -198,13 +204,16 @@ class CLIP(nn.Module):
             (NOTE: you don't need to use the variable `labels`, this is just for compatibility with the Trainer class)
             (Hint: refer to returned values of the __getitem__ method in the CaptionDatasetForTraining class)
         Returns:
-            A tuple (image_features, text_features, temperature): L2-normalized
+            A tuple (image_features, text_features, logit_scale): L2-normalized
             image and text embeddings in the shared projection space, plus the
-            scalar temperature used to scale their similarity logits.
+            learned scale (exp(self.logit_scale), clamped as in the CLIP paper)
+            used to scale their similarity logits.
         """
         image_features = self.encode_image(pixel_values)
         text_features = self.encode_text(input_ids, attention_mask)
-        return image_features, text_features, self.temperature
+        # Clamp to ln(100) as in the CLIP paper, to keep training stable.
+        logit_scale = self.logit_scale.clamp(max=math.log(100)).exp()
+        return image_features, text_features, logit_scale
 
 
 def compute_clip_loss(
@@ -223,11 +232,11 @@ def compute_clip_loss(
     Returns:
         The loss for the CLIP model.
     """
-    image_features, text_features, temperature = outputs
+    image_features, text_features, logit_scale = outputs
 
     # Cosine-similarity logits (features are already L2-normalized), scaled
-    # by temperature.
-    logits_per_image = image_features @ text_features.T / temperature
+    # by the learned logit_scale = exp(logit_scale_param).
+    logits_per_image = (image_features @ text_features.T) * logit_scale
     logits_per_text = logits_per_image.T
 
     batch_size = image_features.shape[0]
