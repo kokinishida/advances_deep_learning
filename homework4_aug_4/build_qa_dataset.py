@@ -1,8 +1,14 @@
 """
 One-off data-prep script (not part of the graded homework/ package).
 Walks data/train/*_info.json, generates QA pairs with homework.generate_qa,
-buckets them by question type, and writes a balanced sample to
-data/train/generated_qa_pairs.json.
+buckets them by (question type, answer value), and writes a sample balanced
+across BOTH dimensions to data/train/generated_qa_pairs.json.
+
+Why balance by answer value too, not just question category: within e.g. the
+"how many karts are there" category, most views likely have 1-2 visible karts
+(occlusion/framing), so a category-only balance still lets the model see far
+more "count=1" examples than "count=5" -- it'll learn to default toward common
+answers. Balancing per answer value within each category fixes that.
 """
 
 import glob
@@ -38,13 +44,14 @@ def categorize(question: str) -> str:
     raise ValueError(f"Unrecognized question: {question}")
 
 
-def main(target_per_category: int = 1600, seed: int = 0):
+def main(target_per_category: int = 1600, target_per_answer: int | None = None, seed: int = 0):
     random.seed(seed)
 
     info_files = sorted(glob.glob("data/train/*_info.json"))
     print(f"Found {len(info_files)} info files")
 
-    buckets: dict[str, list[dict]] = {}
+    # buckets[category][answer_value] -> list of qa dicts
+    buckets: dict[str, dict[str, list[dict]]] = {}
 
     for i, info_path in enumerate(info_files):
         for view_index in range(10):
@@ -57,20 +64,32 @@ def main(target_per_category: int = 1600, seed: int = 0):
 
             for qa in qa_pairs:
                 category = categorize(qa["question"])
-                buckets.setdefault(category, []).append(
-                    {"question": qa["question"], "answer": qa["answer"], "image_file": image_file}
+                answer = qa["answer"]
+                buckets.setdefault(category, {}).setdefault(answer, []).append(
+                    {"question": qa["question"], "answer": answer, "image_file": image_file}
                 )
 
         if (i + 1) % 1000 == 0:
             print(f"  processed {i + 1}/{len(info_files)} info files")
 
-    for category, items in buckets.items():
-        print(f"{category}: {len(items)} available")
-
     sampled = []
-    for category, items in buckets.items():
-        random.shuffle(items)
-        sampled.extend(items[:target_per_category])
+    for category, answer_buckets in sorted(buckets.items()):
+        num_answers = len(answer_buckets)
+        per_answer_cap = target_per_answer or max(1, target_per_category // num_answers)
+
+        category_sampled = 0
+        category_available = sum(len(items) for items in answer_buckets.values())
+        answer_report = []
+        for answer, items in sorted(answer_buckets.items()):
+            random.shuffle(items)
+            take = items[:per_answer_cap]
+            sampled.extend(take)
+            category_sampled += len(take)
+            answer_report.append(f"{answer!r}:{len(items)}->{len(take)}")
+
+        print(f"{category} ({num_answers} distinct answers, {category_available} available):")
+        print(f"    sampled {category_sampled} total")
+        print(f"    per-answer breakdown: {', '.join(answer_report)}")
 
     random.shuffle(sampled)
 
@@ -78,8 +97,10 @@ def main(target_per_category: int = 1600, seed: int = 0):
     with open(out_path, "w") as f:
         json.dump(sampled, f, indent=2)
 
-    print(f"Wrote {len(sampled)} QA pairs to {out_path}")
+    print(f"\nWrote {len(sampled)} QA pairs to {out_path}")
 
 
 if __name__ == "__main__":
-    main()
+    import fire
+
+    fire.Fire(main)
