@@ -126,13 +126,21 @@ class CLIP(nn.Module):
 
     def encode_text(self, input_ids: torch.Tensor, attention_mask: torch.Tensor = None) -> torch.Tensor:
         text_outputs = self.text_encoder(input_ids=input_ids, attention_mask=attention_mask)
-        hidden_states = text_outputs.last_hidden_state
+        hidden_states = text_outputs.last_hidden_state  # (B, T, D)
+
+        # text_encoder is a causal decoder, so only the LAST token's hidden state
+        # has attended to the full sequence -- mean-pooling would dilute the
+        # embedding with earlier positions that only saw a partial prefix.
+        # CaptionDatasetForTraining explicitly appends an EOS token to every
+        # caption, so pool from that EOS position specifically (right-padded,
+        # so it's the last real, non-padding token per sequence).
         if attention_mask is not None:
-            # Mean-pool over real (non-padding) tokens only.
-            mask = attention_mask.unsqueeze(-1).to(hidden_states.dtype)
-            pooled = (hidden_states * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-6)
+            eos_positions = attention_mask.sum(dim=1) - 1
         else:
-            pooled = hidden_states.mean(dim=1)
+            eos_positions = torch.full(
+                (hidden_states.shape[0],), hidden_states.shape[1] - 1, device=hidden_states.device
+            )
+        pooled = hidden_states[torch.arange(hidden_states.shape[0], device=hidden_states.device), eos_positions]
         projected = self.text_projection(pooled)
         return torch.nn.functional.normalize(projected, dim=-1)
 
