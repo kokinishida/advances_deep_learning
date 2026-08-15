@@ -13,6 +13,21 @@ triple spreads coverage more evenly across the combinations you'll be tested
 on.
 """
 
+"""
+One-off data-prep script (not part of the graded homework/ package).
+Walks data/train/*_info.json, generates captions with homework.generate_captions,
+buckets them by caption type -- and, for relative-position captions, by the
+specific (kart, front/back, left/right) combination -- and writes a sample
+balanced across those sub-keys to data/train/generated_captions.json.
+
+Why sub-bucket position captions: "{kart} is the ego car." only has as many
+distinct strings as there are kart names, and a flat "position" bucket can
+still end up dominated by whichever (kart, direction) combination happens to
+occur most often in the raw data. Balancing on the actual (kart, fb, lr)
+triple spreads coverage more evenly across the combinations you'll be tested
+on.
+"""
+
 import glob
 import json
 import random
@@ -24,7 +39,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from homework.generate_captions import generate_caption
 
-POSITION_RE = re.compile(r"^(?P<kart>.+) is (?P<fb>front|back) and to the (?P<lr>left|right) of the ego car\.$")
+POSITION_FB_RE = re.compile(r"^(?P<kart>.+) is (?P<fb>in front of|behind) the ego car\.$")
+POSITION_LR_RE = re.compile(r"^(?P<kart>.+) is (?P<lr>left|right) of the ego car\.$")
 
 
 def categorize(index: int, caption: str) -> tuple[str, str]:
@@ -36,10 +52,14 @@ def categorize(index: int, caption: str) -> tuple[str, str]:
     if index == 2:
         return "track", caption
 
-    match = POSITION_RE.match(caption)
-    if match:
-        sub_key = f"{match['kart']}|{match['fb']}|{match['lr']}"
-        return "position", sub_key
+    fb_match = POSITION_FB_RE.match(caption)
+    if fb_match:
+        return "position_fb", f"{fb_match['kart']}|{fb_match['fb']}"
+
+    lr_match = POSITION_LR_RE.match(caption)
+    if lr_match:
+        return "position_lr", f"{lr_match['kart']}|{lr_match['lr']}"
+
     return "position", caption  # fallback if the template ever changes
 
 

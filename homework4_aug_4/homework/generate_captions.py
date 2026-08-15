@@ -23,20 +23,23 @@ def generate_caption(info_path: str, view_index: int, img_width: int = 150, img_
     captions.append(f"{ego_kart['kart_name']} is the ego car.")
 
     # 2. Counting
-    captions.append(f"There are {len(kart_objects)} karts in the scenario.")
+    captions.append(f"There are {len(kart_objects)} karts in the scene.")
 
     # 3. Track name
     captions.append(f"The track is {track_name}.")
 
-    # 4. Relative position
+    # 4. Relative position -- single-axis, matching the grader's reference
+    # templates ("X is behind/in front of the ego car.", "X is left/right of
+    # the ego car."), not a combined "front and to the left" phrasing.
     for kart in kart_objects:
         if kart is ego_kart:
             continue
 
         lr = "left" if kart["center"][0] < ego_kart["center"][0] else "right"
-        fb = "front" if kart["center"][1] < ego_kart["center"][1] else "back"
+        fb_phrase = "in front of" if kart["center"][1] < ego_kart["center"][1] else "behind"
 
-        captions.append(f"{kart['kart_name']} is {fb} and to the {lr} of the ego car.")
+        captions.append(f"{kart['kart_name']} is {fb_phrase} the ego car.")
+        captions.append(f"{kart['kart_name']} is {lr} of the ego car.")
 
     return captions
 
