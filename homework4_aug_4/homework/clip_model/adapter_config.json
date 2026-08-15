@@ -25,16 +25,16 @@
   "rank_pattern": {},
   "revision": null,
   "target_modules": [
-    "gate_proj",
-    "o_proj",
-    "q_proj",
-    "up_proj",
-    "k_proj",
     "v_proj",
+    "q_proj",
+    "k_proj",
+    "out_proj",
     "fc2",
-    "down_proj",
+    "gate_proj",
     "fc1",
-    "out_proj"
+    "down_proj",
+    "o_proj",
+    "up_proj"
   ],
   "task_type": "FEATURE_EXTRACTION",
   "trainable_token_indices": null,
